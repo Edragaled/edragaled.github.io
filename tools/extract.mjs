@@ -1343,7 +1343,7 @@ function readModeUnlocks(gamemodes) {
  * Accessories are rolled, not authored: no asset describes one, so the rules are
  * read from the C# and the tuning from the three Forge assets beside it.
  */
-function extractAccessories() {
+function extractAccessories(gamemodes) {
   const asset = (name) => {
     const file = join(SO, 'Items', 'Accessories', `${name}.asset`);
     if (!existsSync(file)) { warn(`${name}.asset not found — the accessories tab loses part of its numbers`); return null; }
@@ -1357,9 +1357,15 @@ function extractAccessories() {
   const factor = /Mathf\.Pow\(([\d.]+)f, upgradeLevel\)/.exec(readFileSync(UPGRADE_COST_RULES, 'utf8'))?.[1];
   if (!factor) warn('accessories: the upgrade cost no longer grows by a fixed factor per level');
 
+  // The highest tier a published accessory roll can land on.
+  const droppedTiers = Math.max(0, ...(gamemodes ?? [])
+    .flatMap((m) => m.groups.flatMap((g) => g.sets.flatMap((s) => s.levels)))
+    .flatMap((l) => (l.accessoryDrop?.tiers ?? []).filter((t) => t.chance > 0).map((t) => t.tier)));
+
   return readAccessories(
     { client: ACCESSORY_RULES, upgrade: UPGRADE_RULES, server: ACCESSORY_SERVER },
     {
+      droppedTiers,
       upgradeCosts: (upgrade?.body?.UpgradeTierCosts ?? []).map((t) => num(t.BaseCost)),
       upgradeFactor: factor ? Number(factor) : null,
       reforge: reforge?.body ? {
@@ -2499,7 +2505,7 @@ function extractLocalized(L, structural) {
   const skilltree = extractSkillTree(guidIndex, quantumIndex, L, itemsByGuid);
   const combat = extractCombatMath();
   const ascension = extractAscension();
-  const accessories = extractAccessories();
+  const accessories = extractAccessories(gamemodes);
   const enchantments = readEnchantments(
     { catalog: ENCHANTMENT_CATALOG, client: ENCHANTMENT_CLIENT },
     (key) => L.get(key), E.StatIndexes, warn,

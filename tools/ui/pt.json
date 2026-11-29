@@ -393,6 +393,6 @@
   "acc.reforgeNote": "A Forja constrói um acessório novo com Sucata antiga. Escolher o espaço custa ×{slot} e escolher o principal ×{main}; deixados ao acaso, são de graça. A tabela é o preço com os dois ao acaso.",
   "acc.reforgeTierCap": "Só os níveis 1 a {n} podem ser reforjados.",
   "acc.sell": "Vender e desmontar",
-  "acc.sellNote": "O preço de venda segue o primeiro custo de melhoria do nível e a raridade, mais {refund}% das moedas investidas nas melhorias. A redefinição por diamantes devolve tudo e mantém o acessório: continua sendo a melhor saída.",
+  "acc.sellNote": "O preço de venda segue o primeiro custo de melhoria do nível e a raridade, mais {refund}% das moedas investidas nas melhorias — melhorar um que você depois vende é uma perda parcial, não total.",
   "acc.salvageNote": "Desmontar um dá Sucata antiga igual ao nível mais a raridade mais um."
 }

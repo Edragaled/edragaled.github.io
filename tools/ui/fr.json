@@ -393,6 +393,6 @@
   "acc.reforgeNote": "La Forge fabrique un accessoire neuf avec de la Ferraille antique. Choisir l’emplacement coûte ×{slot}, choisir la principale ×{main} ; laissés au hasard, ils sont gratuits. Le tableau donne le prix avec les deux au hasard.",
   "acc.reforgeTierCap": "Seuls les tiers 1 à {n} se reforgent.",
   "acc.sell": "Vendre et démanteler",
-  "acc.sellNote": "Le prix de vente suit le premier coût d’amélioration du tier et la rareté, plus {refund} % des pièces investies dans les améliorations. La réinitialisation en diamants rend tout et garde l’accessoire : elle reste la meilleure sortie.",
+  "acc.sellNote": "Le prix de vente suit le premier coût d’amélioration du tier et la rareté, plus {refund} % des pièces investies dans les améliorations : améliorer un accessoire qu’on revend ensuite est une perte partielle, pas totale.",
   "acc.salvageNote": "Démanteler un accessoire donne autant de Ferraille antique que son tier plus sa rareté plus un."
 }

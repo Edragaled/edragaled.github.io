@@ -393,6 +393,6 @@
   "acc.reforgeNote": "La Forja fabrica un accesorio nuevo con Chatarra antigua. Elegir la ranura cuesta ×{slot} y elegir la principal ×{main}; al azar son gratis. La tabla es el precio con ambas al azar.",
   "acc.reforgeTierCap": "Solo se pueden reforjar los rangos 1 a {n}.",
   "acc.sell": "Vender y desguazar",
-  "acc.sellNote": "El precio de venta sigue el primer coste de mejora del rango y la rareza, más un {refund} % de las monedas invertidas en mejoras. El reinicio con diamantes lo devuelve todo y conserva el accesorio: sigue siendo la mejor salida.",
+  "acc.sellNote": "El precio de venta sigue el primer coste de mejora del rango y la rareza, más un {refund} % de las monedas invertidas en mejoras: mejorar uno que luego vendes es una pérdida parcial, no total.",
   "acc.salvageNote": "Desguazar uno da tanta Chatarra antigua como su rango más su rareza más uno."
 }

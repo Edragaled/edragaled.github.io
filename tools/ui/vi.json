@@ -393,6 +393,6 @@
   "acc.reforgeNote": "Lò rèn tạo một trang sức mới từ Mảnh vụn cổ. Chọn ô tốn ×{slot}, chọn chỉ số chính ×{main}; để ngẫu nhiên thì miễn phí. Bảng dưới là giá khi để ngẫu nhiên cả hai.",
   "acc.reforgeTierCap": "Chỉ bậc 1 đến {n} mới rèn lại được.",
   "acc.sell": "Bán và tháo rời",
-  "acc.sellNote": "Giá bán theo chi phí nâng cấp đầu tiên của bậc và theo độ hiếm, cộng {refund}% số xu bạn đã đổ vào nâng cấp. Đặt lại bằng kim cương trả lại toàn bộ và giữ món đồ, nên vẫn là lối ra tốt hơn.",
+  "acc.sellNote": "Giá bán theo chi phí nâng cấp đầu tiên của bậc và theo độ hiếm, cộng {refund}% số xu bạn đã đổ vào nâng cấp — nên nâng một món rồi bán đi chỉ lỗ một phần, không mất hết.",
   "acc.salvageNote": "Tháo rời một món cho số Mảnh vụn cổ bằng bậc cộng độ hiếm cộng một."
 }

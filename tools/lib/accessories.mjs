@@ -64,6 +64,11 @@ function mainStatCurves(source, onWarn) {
  * `AccessoryComponent.cs`; it may be absent, and only the substat ranges need it.
  */
 export function readAccessories({ client, upgrade, server }, assets, onWarn = () => {}) {
+  // The curves run further than the game does. A tier nothing drops and nothing
+  // reforges is not content, so the tables stop where the drop pools and the
+  // reforge table stop — and say so, rather than advertising a tier 6 nobody can
+  // hold. Add it to a pool and every table below grows with no change here.
+  const reachable = Math.max(assets.droppedTiers ?? 0, assets.reforge?.tierCosts?.length ?? 0);
   const source = readFileSync(client, 'utf8');
 
   const maxUpgrade = constant(readFileSync(upgrade, 'utf8'), /const int MaxUpgradeLevel = (\d+);/, 'the upgrade cap', onWarn);
@@ -106,6 +111,13 @@ export function readAccessories({ client, upgrade, server }, assets, onWarn = ()
     return Math.floor(value * scale + 0.001) / scale;
   };
 
+  const authored = Math.max(...[...tables.values()].map((t) => t.length), 0);
+  const tierCount = reachable > 0 ? Math.min(authored, reachable) : authored;
+  if (tierCount < authored) {
+    onWarn(`accessories: the curves go to tier ${authored} but nothing drops or reforges past ${tierCount} — the rest is not published`);
+  }
+  const cut = (list) => list.slice(0, tierCount);
+
   const mainStats = [];
   for (const [stat, method] of curves) {
     const table = tables.get(method);
@@ -115,7 +127,7 @@ export function readAccessories({ client, upgrade, server }, assets, onWarn = ()
       label: STAT_LABELS[stat] ?? stat,
       flat: FLAT.has(stat),
       // Per tier, what the stat is worth unupgraded and fully upgraded.
-      tiers: table.map((base) => ({ base, max: atLevel(base, maxUpgrade) })),
+      tiers: cut(table).map((base) => ({ base, max: atLevel(base, maxUpgrade) })),
     });
   }
 
@@ -131,8 +143,8 @@ export function readAccessories({ client, upgrade, server }, assets, onWarn = ()
         stat,
         label: STAT_LABELS[stat] ?? stat,
         flat: FLAT.has(stat),
-        tiers: [...body.matchAll(/(\d+) => new\[\] \{\s*(\d+),\s*(\d+)\s*\}/g)]
-          .map(([, , low, high]) => [Number(low), Number(high)]),
+        tiers: cut([...body.matchAll(/(\d+) => new\[\] \{\s*(\d+),\s*(\d+)\s*\}/g)]
+          .map(([, , low, high]) => [Number(low), Number(high)])),
       }));
     }
   } else onWarn('accessories: the cloud functions are not beside the project, so the substat roll ranges are not published');
@@ -157,7 +169,7 @@ export function readAccessories({ client, upgrade, server }, assets, onWarn = ()
     mainStats,
     subStats,
     upgrade: upgradeCosts
-      ? { baseCosts: upgradeCosts, factor: assets.upgradeFactor ?? 1.2, roundTo }
+      ? { baseCosts: cut(upgradeCosts), factor: assets.upgradeFactor ?? 1.2, roundTo }
       : null,
     reforge: assets.reforge,
     sell: assets.sell,

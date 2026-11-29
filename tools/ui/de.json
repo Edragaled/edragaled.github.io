@@ -393,6 +393,6 @@
   "acc.reforgeNote": "Die Schmiede baut aus Antikem Schrott ein neues Accessoire. Den Platz zu wählen kostet ×{slot}, den Hauptwert ×{main}; dem Zufall überlassen sind sie frei. Die Tabelle zeigt den Preis, wenn beides dem Zufall überlassen bleibt.",
   "acc.reforgeTierCap": "Nur die Ränge 1 bis {n} lassen sich umschmieden.",
   "acc.sell": "Verkaufen und zerlegen",
-  "acc.sellNote": "Der Verkaufspreis folgt den ersten Ausbaukosten des Rangs und der Seltenheit, plus {refund} % der Münzen, die du in den Ausbau gesteckt hast. Das Zurücksetzen gegen Diamanten gibt alles zurück und behält das Accessoire — es bleibt der bessere Ausstieg.",
+  "acc.sellNote": "Der Verkaufspreis folgt den ersten Ausbaukosten des Rangs und der Seltenheit, plus {refund} % der Münzen, die du in den Ausbau gesteckt hast — eines auszubauen und später zu verkaufen ist also ein Teilverlust, kein ganzer.",
   "acc.salvageNote": "Zerlegen gibt so viel Antiken Schrott wie Rang plus Seltenheit plus eins."
 }

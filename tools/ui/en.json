@@ -394,6 +394,6 @@
   "acc.reforgeNote": "The Forge builds a new accessory out of Antique Scrap. Choosing the slot costs ×{slot}, choosing the main stat ×{main}; left to chance, they are free. The table is the price with both left to chance.",
   "acc.reforgeTierCap": "Only tiers 1 to {n} can be reforged.",
   "acc.sell": "Selling and scrapping",
-  "acc.sellNote": "The sell price follows the tier’s first upgrade cost and the rarity, plus {refund}% of the coins you sank into upgrades. The diamond reset gives everything back and keeps the accessory, so it stays the better way out.",
+  "acc.sellNote": "The sell price follows the tier’s first upgrade cost and the rarity, plus {refund}% of the coins you sank into upgrades — so upgrading one you later sell is a partial loss, not a total one.",
   "acc.salvageNote": "Scrapping one gives Antique Scrap equal to its tier plus its rarity plus one."
 }
