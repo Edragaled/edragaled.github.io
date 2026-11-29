@@ -441,6 +441,24 @@ and an Arcanist V on the boss in Master. `levelRules()` publishes them, and the
 mode pages print them under each stage's header, because that resistance is the number
 the Combat tab's resist formula is actually fed.
 
+### Accessories
+
+The one piece of gear with no asset to read: a drop is a main stat, a tier and a
+rarity, and the rules are C# on both sides. `AccessoryComponent.cs` in the client
+holds the slot pools, the six tier curves and the upgrade maths; the three
+`Items/Accessories/*.asset` files hold the tuning. Two shapes are checked before
+the page prints a +0 and a +15 for every tier: that a level still adds 20% of the
+base, and that the last level still pays an extra third.
+
+The substat roll ranges exist **only in the cloud functions**, a sibling repository
+(`../PixelChronicles-Azure-Functions`). That one table is read from there when the
+repository is beside the project and left out with a warning when it is not, so the
+page degrades rather than guessing.
+
+Accessories themselves stay out of the item list (`EXCLUDED_ITEM_CATEGORIES`): the 15
+`{rarity}_{slot}` items are templates, and a page per template would say nothing a
+roll does not override. The tab explains the system instead.
+
 ### Runes and enchantments
 
 Read like the combat maths, from two files the game itself treats as the one source:

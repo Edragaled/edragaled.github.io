@@ -28,6 +28,7 @@ import { readUpgradeScripts, effectsForLevel, fillUpgradeLine, PLAYER_UPGRADE_RA
 import { decodeLinkedIds, assignClasses, addPrerequisites, NODE_TYPES as SKILL_NODE_TYPES, GRANT_KINDS as SKILL_GRANT_KINDS } from './lib/skilltree.mjs';
 import { readCombatMath } from './lib/combat.mjs';
 import { readEnchantments } from './lib/enchantments.mjs';
+import { readAccessories } from './lib/accessories.mjs';
 import * as E from './lib/enums.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -71,6 +72,12 @@ const ASCENSION_RULES = join(ASSETS, 'Core', 'Scripts', 'Systems', 'MonsterSyste
 const ASCENSION_SIM = join(ASSETS, 'QuantumUser', 'Simulation', 'Partials', 'Ascension.Partial.cs');
 const ENCHANTMENT_CATALOG = join(ASSETS, 'QuantumUser', 'Simulation', 'Enchantments', 'EnchantmentCatalog.cs');
 const ENCHANTMENT_CLIENT = join(ASSETS, 'Core', 'Scripts', 'UI', 'Systems', 'Item', 'ItemEnchantments.cs');
+const ACCESSORY_RULES = join(ASSETS, 'Core', 'Scripts', 'Systems', 'ItemSystem', 'ItemComponents', 'AccessoryComponent.cs');
+const UPGRADE_RULES = join(ASSETS, 'Core', 'Scripts', 'Systems', 'ItemSystem', 'ItemComponents', 'UpgradeComponent.cs');
+const UPGRADE_COST_RULES = join(ASSETS, 'Core', 'Scripts', 'Systems', 'ForgeSystem', 'AccessoryUpgradeCosts.cs');
+// The substat roll ranges live only in the cloud functions, a sibling repository.
+// Absent, that one table is left out and the run says so.
+const ACCESSORY_SERVER = join(PROJECT, '..', 'PixelChronicles-Azure-Functions', 'Items', 'Components', 'AccessoryComponent.cs');
 const PLAYER_MENU = join(ASSETS, 'Core', 'Prefabs', 'UI', 'Windows', 'Player', 'Player Menu.prefab');
 const GAMEMODE_MENU = join(ASSETS, 'Core', 'Prefabs', 'UI', 'Windows', 'GameModes', 'GameMode Menu.prefab');
 const WORLD_RESOURCES = join(ASSETS, 'QuantumUser', 'Simulation', 'Entities', 'WorldObjects', 'WorldResources');
@@ -1330,6 +1337,48 @@ function readModeUnlocks(gamemodes) {
   }
 }
 
+// -------------------------------------------------------------- accessories
+
+/**
+ * Accessories are rolled, not authored: no asset describes one, so the rules are
+ * read from the C# and the tuning from the three Forge assets beside it.
+ */
+function extractAccessories() {
+  const asset = (name) => {
+    const file = join(SO, 'Items', 'Accessories', `${name}.asset`);
+    if (!existsSync(file)) { warn(`${name}.asset not found — the accessories tab loses part of its numbers`); return null; }
+    return { file, body: readUnityYaml(file)[0]?.body ?? null };
+  };
+
+  const upgrade = asset('AccessoryUpgradeCosts');
+  const reforge = asset('AccessoryReforgeCost');
+  const sell = asset('AccessorySellPrices');
+
+  const factor = /Mathf\.Pow\(([\d.]+)f, upgradeLevel\)/.exec(readFileSync(UPGRADE_COST_RULES, 'utf8'))?.[1];
+  if (!factor) warn('accessories: the upgrade cost no longer grows by a fixed factor per level');
+
+  return readAccessories(
+    { client: ACCESSORY_RULES, upgrade: UPGRADE_RULES, server: ACCESSORY_SERVER },
+    {
+      upgradeCosts: (upgrade?.body?.UpgradeTierCosts ?? []).map((t) => num(t.BaseCost)),
+      upgradeFactor: factor ? Number(factor) : null,
+      reforge: reforge?.body ? {
+        // Another hex int array, so it is read from the raw text like the rest.
+        tierCosts: intArray(rawField(reforge.file, 'TierCosts'), warn, 'AccessoryReforgeCost: TierCosts'),
+        rarityMultiplier: (reforge.body.RarityMultiplier ?? []).map(Number),
+        slotMultiplier: num(reforge.body.SlotMultiplier),
+        mainStatMultiplier: num(reforge.body.MainStatMultiplier),
+      } : null,
+      sell: sell?.body ? {
+        tierRatios: (sell.body.TierRatios ?? []).map(Number),
+        rarityMultiplier: (sell.body.RarityMultiplier ?? []).map(Number),
+        upgradeRefund: Number(sell.body.UpgradeRefundRatio ?? 0),
+      } : null,
+    },
+    warn,
+  );
+}
+
 // ---------------------------------------------------------------- ascension
 
 /**
@@ -2450,12 +2499,13 @@ function extractLocalized(L, structural) {
   const skilltree = extractSkillTree(guidIndex, quantumIndex, L, itemsByGuid);
   const combat = extractCombatMath();
   const ascension = extractAscension();
+  const accessories = extractAccessories();
   const enchantments = readEnchantments(
     { catalog: ENCHANTMENT_CATALOG, client: ENCHANTMENT_CLIENT },
     (key) => L.get(key), E.StatIndexes, warn,
   );
 
-  return { items, sets, tables, monsters, hidden, banners, recipes, statuses, talents, buildings, gamemodes, skilltree, combat, ascension, enchantments, itemsByGuid, fileByKey };
+  return { items, sets, tables, monsters, hidden, banners, recipes, statuses, talents, buildings, gamemodes, skilltree, combat, ascension, accessories, enchantments, itemsByGuid, fileByKey };
 }
 
 /**
@@ -2507,7 +2557,8 @@ function collectVocabulary(p) {
     element: uniq(E.Elements),
     biome: uniq([...p.tables.flatMap((t) => t.biomes), ...p.monsters.map((m) => m.environment),
       ...p.gamemodes.flatMap((m) => m.groups.map((g) => g.biome))]),
-    slot: uniq(p.items.map((i) => i.slot)),
+    slot: uniq([...p.items.map((i) => i.slot),
+      ...(p.accessories?.slots ?? []).map((s) => s.slot)]),
     difficulty: uniq([...p.tables.flatMap((t) => t.spawns.map((s) => s.difficulty)),
       ...LOOT_DIFFICULTIES.map((d) => d.label),
       ...p.gamemodes.flatMap((m) => m.groups.flatMap((g) => g.sets.map((s) => s.label)))]),
@@ -2523,6 +2574,8 @@ function collectVocabulary(p) {
     workType: uniq(p.buildings.map((x) => x.production?.workType)),
     stat: uniq([...p.sets.flatMap((s) => s.bonuses.map((b) => b.stat)),
       ...(p.enchantments?.enchantments ?? []).map((e) => e.stat),
+      ...(p.accessories?.mainStats ?? []).map((s) => s.label),
+      ...(p.accessories?.subStats ?? []).map((s) => s.label),
       ...(p.enchantments?.sets ?? []).flatMap((s) => s.bonuses.map((b) => b.stat)),
       ...(p.skilltree?.nodes ?? []).flatMap((n) => n.grants.map((g) => g.stat))]),
     nodeType: uniq((p.skilltree?.nodes ?? []).map((n) => n.type)),
@@ -2612,6 +2665,7 @@ function main() {
       combat: p.combat,
       ascension: p.ascension,
       enchantments: p.enchantments,
+      accessories: p.accessories,
       hiddenBosses: p.hidden,
       unreferencedItems: [...unreferenced].sort(),
       // Deduped: the same asset problem is reported once per language pass.

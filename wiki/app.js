@@ -1245,6 +1245,116 @@ function renderCombat() {
 }
 
 /**
+ * Accessories: the one piece of gear nobody crafts. A drop is a main stat, a
+ * tier and a rarity, and everything after that is the forge — so the page is
+ * ordered the way a player meets it: where one comes from, what decides its
+ * numbers, then what upgrading, reforging and scrapping are worth.
+ */
+function renderAccessories() {
+  const a = DB.meta?.accessories;
+  if (!a) return el(`<div><h1>${esc(t('acc.title'))}</h1><p class="empty-note">${esc(t('acc.empty'))}</p></div>`);
+
+  const tiers = Array.from({ length: a.tiers }, (_, i) => i + 1);
+  const rarities = DB.meta.rarities.slice(0, 5);
+
+  // A percentage is stored as a fraction; a flat stat is already a number.
+  const amount = (stat, value) => (stat.flat ? nf(Math.round(value)) : `${nf(Math.round(value * 1000) / 10)}%`);
+  const span = (stat, row) => `${amount(stat, row.base)} → ${amount(stat, row.max)}`;
+
+  // round(base * factor^level / roundTo) * roundTo, the forge's own arithmetic.
+  const levelCost = (base, level) => Math.round(base * a.upgrade.factor ** level / a.upgrade.roundTo) * a.upgrade.roundTo;
+  const totalCost = (base) => Array.from({ length: a.maxUpgrade }, (_, i) => levelCost(base, i))
+    .reduce((sum, c) => sum + c, 0);
+
+  const statRows = (list, cell) => `<div class="table-wrap"><table>
+    <thead><tr><th>${esc(t('acc.colStat'))}</th>${tiers
+    .map((n) => `<th class="num">${esc(t('mode.tierN', { n }))}</th>`).join('')}</tr></thead>
+    <tbody>${list.map((stat) => `<tr>
+      <td>${esc(lb('stat', stat.label))}${stat.flat ? '' : ' %'}</td>
+      ${stat.tiers.map((row) => `<td class="num">${cell(stat, row)}</td>`).join('')}
+    </tr>`).join('')}</tbody>
+  </table></div>`;
+
+  return el(`<div>
+    <h1>${esc(t('acc.title'))}</h1>
+    <p class="subtitle">${esc(t('acc.subtitle', { slots: a.slots.map((s) => lb('slot', s.slot)).join(', '), n: a.maxSubStats ?? 4 }))}</p>
+
+    <h2>${esc(t('acc.source'))}</h2>
+    <p class="empty-note">${esc(t('acc.sourceNote'))} <a href="#/mode/dungeon">${esc(t('nav.modes'))} →</a></p>
+
+    <h2>${esc(t('acc.whatDecides'))}</h2>
+    <ul class="status-effects combat-notes">
+      <li>${esc(t('acc.rarityNote'))}</li>
+      <li>${esc(t('acc.tierNote', { n: a.tiers }))}</li>
+      <li>${esc(t('acc.slotNote'))}</li>
+    </ul>
+
+    <div class="table-wrap" style="margin-bottom:14px"><table>
+      <thead><tr><th>${esc(t('col.rarity'))}</th><th class="num">${esc(t('acc.colStartingSubStats'))}</th></tr></thead>
+      <tbody>${rarities.map((rarity, i) => `<tr>
+        <td>${rarityBadge(rarity)}</td><td class="num">${nf(i)}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>
+
+    <h3>${esc(t('acc.slotPools'))}</h3>
+    <div class="panels">${a.slots.map((s) => `<div>
+      <h3>${esc(lb('slot', s.slot))}</h3>
+      <ul class="ingredients">${s.mainStats.map((m) => `<li><span>${esc(lb('stat', m.label))}${m.flat ? '' : ' %'}</span></li>`).join('')}</ul>
+    </div>`).join('')}</div>
+
+    <h2>${esc(t('acc.mainStat'))}</h2>
+    <p class="empty-note">${esc(t('acc.mainStatNote', { max: a.maxUpgrade }))}</p>
+    ${statRows(a.mainStats, span)}
+
+    <h2>${esc(t('acc.upgrade', { max: a.maxUpgrade }))}</h2>
+    <ul class="status-effects combat-notes">
+      <li>${esc(t('acc.upgradeGrowth', { pct: nf(Math.round(a.growth * 100)), max: a.maxUpgrade }))}</li>
+      ${a.maxSubStats ? `<li>${esc(t('acc.upgradeRolls', {
+    every: a.levelsPerRoll, rolls: Math.floor(a.maxUpgrade / a.levelsPerRoll), cap: a.maxSubStats,
+  }))}</li>` : ''}
+    </ul>
+    ${a.upgrade ? `<div class="table-wrap"><table>
+      <thead><tr>
+        <th>${esc(t('col.tier'))}</th>
+        <th class="num">${esc(t('acc.colFirstLevel'))}</th>
+        <th class="num">${esc(t('acc.colLastLevel'))}</th>
+        <th class="num">${esc(t('acc.colTotal', { max: a.maxUpgrade }))}</th>
+      </tr></thead>
+      <tbody>${a.upgrade.baseCosts.map((base, i) => `<tr>
+        <td class="rank">${esc(t('mode.tierN', { n: i + 1 }))}</td>
+        <td class="num">${nf(levelCost(base, 0))}</td>
+        <td class="num">${nf(levelCost(base, a.maxUpgrade - 1))}</td>
+        <td class="num">${nf(totalCost(base))}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>` : ''}
+
+    ${a.subStats ? `<h2>${esc(t('acc.subStats'))}</h2>
+    <p class="empty-note">${esc(t('acc.subStatsNote'))}</p>
+    ${statRows(a.subStats, (stat, range) => `${amount(stat, stat.flat ? range[0] : range[0] / 100)}–${amount(stat, stat.flat ? range[1] : range[1] / 100)}`)}` : ''}
+
+    ${a.reforge ? `<h2>${esc(t('acc.reforge'))}</h2>
+    <p class="empty-note">${esc(t('acc.reforgeNote', {
+    slot: nf(a.reforge.slotMultiplier), main: nf(a.reforge.mainStatMultiplier),
+  }))}</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>${esc(t('col.tier'))}</th>${rarities
+    .map((r) => `<th class="num">${rarityBadge(r)}</th>`).join('')}</tr></thead>
+      <tbody>${a.reforge.tierCosts.map((cost, i) => `<tr>
+        <td class="rank">${esc(t('mode.tierN', { n: i + 1 }))}</td>
+        ${a.reforge.rarityMultiplier.map((m) => `<td class="num">${nf(Math.round(cost * m))}</td>`).join('')}
+      </tr>`).join('')}</tbody>
+    </table></div>
+    ${a.reforge.tierCosts.length < a.tiers ? `<p class="empty-note">${esc(t('acc.reforgeTierCap', { n: a.reforge.tierCosts.length }))}</p>` : ''}` : ''}
+
+    ${a.sell ? `<h2>${esc(t('acc.sell'))}</h2>
+    <ul class="status-effects combat-notes">
+      <li>${esc(t('acc.sellNote', { refund: nf(Math.round(a.sell.upgradeRefund * 100)) }))}</li>
+      <li>${esc(t('acc.salvageNote'))}</li>
+    </ul>` : ''}
+  </div>`);
+}
+
+/**
  * Runes. A rune is rolled onto a piece, not slotted into it, so the page is
  * built around the two draws that decide what you get — how many enchantments,
  * then each one's level — followed by the catalogue they are drawn from.
@@ -2186,6 +2296,7 @@ function route() {
       case 'combat': content = renderCombat(); break;
       case 'ascension': content = renderAscension(); break;
       case 'runes': content = renderRunes(); break;
+      case 'accessories': content = renderAccessories(); break;
       case 'modes': content = renderModes(); break;
       case 'mode': content = renderMode(key); break;
       case 'chapter': content = renderChapter(key, params); break;
@@ -2220,7 +2331,7 @@ function route() {
 const TITLE_OF = {
   items: 'items.title', monsters: 'monsters.title', loot: 'loot.title', recipes: 'recipes.title',
   sets: 'sets.title', buildings: 'buildings.title', talents: 'talents.title', status: 'status.title', tree: 'tree.title',
-  combat: 'combat.title',
+  combat: 'combat.title', ascension: 'ascension.title', runes: 'runes.title', accessories: 'acc.title',
   modes: 'modes.title',
 };
 
