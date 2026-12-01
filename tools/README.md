@@ -197,6 +197,19 @@ Scope is deliberately narrow for now. Left out, each easy to switch back on:
 | Unreleased dungeons | a location with no waves anywhere excludes itself — see below |
 | Lunar Bear | `UNRELEASED_MONSTERS` — no pool, no wave, no loot table |
 
+### The wiki chrome has its own translations
+
+Game text comes from the I2 sheet, but the wiki says things the game never says —
+column headers, filter labels, the sentences that explain a formula. Those live in
+`tools/ui/<code>.json`, one file per language, with `en.json` as the reference: each
+run warns about a key another language is missing, a key it has that English does
+not, and a `{placeholder}` lost in translation.
+
+A language with no file falls back to English and says so. Italian, Indonesian and
+Polish were in that state from the day the game gained them until 1.5. The
+Indonesian file takes its terms from the game's own Indonesian column rather than
+inventing them, which is the habit worth keeping for the next language.
+
 ### The enum mirror announces its own gaps
 
 `lib/enums.mjs` mirrors the C# enums by hand. When the game adds a member the
@@ -668,6 +681,12 @@ Both are reported as warnings every run rather than papered over:
   `NameKey`, which is `Bleed`, but the only matching term is
   `Bastion/Upgrades/Hunter/BleedDecrease`. So the bleed line has no string and is
   left out. Renaming the term to `Hunter/Bleed` fixes it.
+
+> An `if (…) return;` in `PopulateEffectsAtLevel` is the method giving up, not the
+> next effect's condition: it is pulled out first and negated, so it decides whether
+> the level shows anything at all. Read as a per-effect `if`, it published some lines
+> of a method and dropped others depending on where the split landed. A line whose
+> placeholders cannot all be filled is dropped rather than shown with a `{[VALUE]}` in it.
 
 ## Status effect descriptions are assembled, not stored
 
