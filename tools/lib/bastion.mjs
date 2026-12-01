@@ -149,8 +149,26 @@ function parseEffects(body, source, onWarn, name) {
     // A `foreach` after the last `if` means the effect repeats per item.
     const loopIsCloser = loopText && before.lastIndexOf('foreach') > before.lastIndexOf('if (');
     const iterate = loopIsCloser ? { alias: loopText[1], path: loopText[2] } : null;
-    const guard = iterate ? null : (guardText === undefined ? null : parseGuard(guardText));
-    if (!iterate && guardText !== undefined && !guard) {
+    // `A.IsValid && f.TryFindAsset(A, out var data) && data is T boost`: only the
+    // first conjunct is a condition. The rest opens the asset A points at, and
+    // binds an alias that then reads fields out of *that* asset, not the level.
+    let assetAlias = null;
+    let conditionText = guardText;
+    if (guardText && guardText.includes('&&')) {
+      const parts = guardText.split('&&').map((part) => part.trim());
+      const find = parts.find((part) => /^f\.TryFindAsset\(/.test(part));
+      const pattern = parts.find((part) => /\bis\s+\w+\s+\w+$/.test(part));
+      const rest = parts.filter((part) => part !== find && part !== pattern);
+      const path = find && /^f\.TryFindAsset\(\s*([\w.]+)\s*,/.exec(find)?.[1];
+      const alias = pattern && /\bis\s+\w+\s+(\w+)$/.exec(pattern)?.[1];
+      if (path && alias && rest.length === 1) {
+        assetAlias = { alias, path };
+        conditionText = rest[0];
+      }
+    }
+
+    const guard = iterate ? null : (conditionText === undefined ? null : parseGuard(conditionText));
+    if (!iterate && conditionText !== undefined && !guard) {
       onWarn(`${name}: cannot read the condition \`${guardText.trim()}\` — that effect line is not published`);
       continue;
     }
@@ -166,7 +184,7 @@ function parseEffects(body, source, onWarn, name) {
       values[param] = { type, path, noPlus: Boolean(noPlus), negate };
     }
 
-    effects.push({ label, guard, iterate, values });
+    effects.push({ label, guard, iterate, values, assetAlias });
   }
 
   return { effects, aliases, constants, defaults, earlyOuts, blocked };
@@ -267,7 +285,8 @@ function guardHolds(guard, level, aliases, constants) {
  * two upgrades use as part of the label — the caller owns that lookup because it
  * needs the project's guid indexes.
  */
-export function effectsForLevel(script, level, statusNameOf, onWarn = () => {}, name = '', root = null) {
+export function effectsForLevel(script, level, lookups, onWarn = () => {}, name = '', root = null) {
+  const { statusNameOf, assetOf } = typeof lookups === 'function' ? { statusNameOf: lookups } : lookups;
   const { effects, aliases, constants, defaults, earlyOuts = [], blocked = false } = script;
   if (blocked) return [];
   // The method returns before adding anything, so the level shows nothing.
@@ -279,6 +298,14 @@ export function effectsForLevel(script, level, statusNameOf, onWarn = () => {}, 
    * variable is then read from the item rather than from the level.
    */
   const emit = (effect, item, itemAlias) => {
+    // Opened once per effect: every value reading through the alias shares it.
+    const linked = effect.assetAlias && assetOf
+      ? assetOf(resolve(level, effect.assetAlias.path, aliases, constants))
+      : null;
+    if (effect.assetAlias && !linked) {
+      onWarn(`${name}: cannot open the asset behind ${effect.assetAlias.path} — that effect line is not published`);
+      return;
+    }
     let label = effect.label.key;
     if (effect.label.kind === 'statusName') {
       const source = effect.label.from === itemAlias ? item : resolve(level, effect.label.from, aliases, constants);
@@ -292,7 +319,9 @@ export function effectsForLevel(script, level, statusNameOf, onWarn = () => {}, 
       const parts = spec.path.split('.');
       const node = parts[0] === itemAlias
         ? parts.slice(1).reduce((acc, key) => (acc == null ? acc : acc[key]), item)
-        : resolve(level, spec.path, aliases, constants);
+        : parts[0] === effect.assetAlias?.alias
+          ? parts.slice(1).reduce((acc, key) => (acc == null ? acc : acc[key]), linked)
+          : resolve(level, spec.path, aliases, constants);
 
       // Not every value lives on the level: a public field sits on the upgrade
       // asset, and falls back to the value the C# declares it with.

@@ -1619,7 +1619,7 @@ const round4 = (n) => Math.round(n * 1e4) / 1e4;
  * is no authored wave list at all, only the formulas that generate one — so the
  * mode carries its own payload and the site renders it with its own view.
  */
-function extractBastion(guidIndex, L, monsters) {
+function extractBastion(guidIndex, quantumIndex, L, monsters) {
   const configFile = join(ASSETS, 'QuantumUser', 'Resources', 'DB', 'Bastion', 'DefaultBastionConfig.asset');
   if (!existsSync(configFile)) { warn('DefaultBastionConfig.asset not found — Bastion skipped'); return null; }
 
@@ -1627,7 +1627,7 @@ function extractBastion(guidIndex, L, monsters) {
   if (!c) { warn('DefaultBastionConfig.asset could not be parsed — Bastion skipped'); return null; }
 
   const statusNames = statusEffectNameIndex();
-  const upgrades = extractBastionUpgrades(guidIndex, L, statusNames);
+  const upgrades = extractBastionUpgrades(guidIndex, quantumIndex, L, statusNames);
 
   // The tuning constants, named as the config names them.
   const tuning = {
@@ -1761,7 +1761,7 @@ function statusEffectNameIndex() {
  * The roguelike upgrades offered every few waves. Each level's lines come from the
  * upgrade's own `PopulateEffectsAtLevel`, replayed by lib/bastion.mjs.
  */
-function extractBastionUpgrades(guidIndex, L, statusNames) {
+function extractBastionUpgrades(guidIndex, quantumIndex, L, statusNames) {
   const scripts = readUpgradeScripts(walk(BASTION_UPGRADE_SCRIPTS, (p) => p.endsWith('.cs')), warn);
 
   // Both reference kinds appear: a Unity guid for a plain asset field, a Quantum
@@ -1771,6 +1771,13 @@ function extractBastionUpgrades(guidIndex, L, statusNames) {
     if (node.guid) return statusNames.byUnityGuid.get(node.guid) ?? null;
     const id = node.Data?.Id?.Value ?? node.Id?.Value;
     return id ? (statusNames.byQuantumGuid.get(String(id)) ?? null) : null;
+  };
+
+  // An upgrade level can point at another Quantum asset and read a field from it
+  // — Tag Team's damage boost lives in a DamageBoostData of its own.
+  const assetOf = (node) => {
+    const id = node?.Id?.Value ?? node?.Data?.Id?.Value ?? node?.Value;
+    return id ? (quantumIndex.get(String(id))?.body ?? null) : null;
   };
 
   const upgrades = [];
@@ -1790,7 +1797,7 @@ function extractBastionUpgrades(guidIndex, L, statusNames) {
 
     const levels = b.Levels.map((level, index) => ({
       level: index + 1,
-      lines: effectsForLevel(script, level, statusNameOf, warn, name, b).map((line) => {
+      lines: effectsForLevel(script, level, { statusNameOf, assetOf }, warn, name, b).map((line) => {
         const term = `Bastion/Upgrades/${name}/${line.labelKey}`;
         const template = L.get(term);
         if (template === undefined) {
@@ -2499,7 +2506,7 @@ function extractLocalized(L, structural) {
     byPrefab: keyByPrefab,
   };
   const gamemodes = extractGameModes(guidIndex, L, monsterLookup, generators, itemsByGuid);
-  const bastion = extractBastion(guidIndex, L, monsterLookup);
+  const bastion = extractBastion(guidIndex, quantumIndex, L, monsterLookup);
   if (bastion) gamemodes.push(bastion);
   readModeUnlocks(gamemodes);
   const skilltree = extractSkillTree(guidIndex, quantumIndex, L, itemsByGuid);
