@@ -39,11 +39,18 @@ function evalFp(expr) {
  * `if (level.X.Y.Length > 0)` / `.Any()` -> `{ kind: 'nonEmpty', path: 'level.X.Y' }`
  * `if (level.Flag)` -> `{ kind: 'truthy', path: 'level.Flag' }`
  */
-function parseGuard(text) {
+/** The negated comparison an early-out leaves behind: `<= 0` means "runs when > 0". */
+const NEGATED = { '<=': '>', '<': '>=', '==': '!=' };
+
+function parseGuard(text, negate = false) {
   const condition = text.trim();
 
-  let m = /^([\w.]+)\s*(!=|>|>=)\s*0$/.exec(condition);
-  if (m) return { kind: 'compare', path: m[1], op: m[2] };
+  let m = /^([\w.]+)\s*(!=|>|>=|<=|<|==)\s*0$/.exec(condition);
+  if (m) {
+    const op = negate ? NEGATED[m[2]] : m[2];
+    return op ? { kind: 'compare', path: m[1], op } : null;
+  }
+  if (negate) return null;
 
   m = /^([\w.]+)\.IsValid$/.exec(condition);
   if (m) return { kind: 'valid', path: m[1] };
@@ -89,6 +96,14 @@ function parseEffects(body, source, onWarn, name) {
     aliases.set(alias, path.replace(/\.First\(\)$/, ''));
   }
 
+  // A public FP field is serialized on the upgrade asset itself rather than on
+  // the level: the asset's value wins, and this is only what it falls back to.
+  const defaults = new Map();
+  for (const [, field, expr] of source.matchAll(/public\s+FP\s+(\w+)\s*=\s*([^;]+);/g)) {
+    const value = evalFp(expr);
+    if (value !== null) defaults.set(field, value);
+  }
+
   // A few upgrades read a class constant rather than a level field.
   const constants = new Map();
   for (const [, field, expr] of source.matchAll(/private\s+(?:readonly\s+)?FP\s+(\w+)\s*=\s*([^;]+);/g)) {
@@ -96,6 +111,23 @@ function parseEffects(body, source, onWarn, name) {
     if (value !== null) constants.set(field, value);
     else onWarn(`${name}: cannot evaluate the constant ${field}`);
   }
+
+  // An `if (…) return;` is the method giving up, not the next effect's
+  // condition: it decides whether this level shows anything at all. Pulled out
+  // first and negated, so the effects below it are read without it in the way —
+  // reading it as a per-effect condition published some lines and dropped others
+  // from the same method, depending only on where the split landed.
+  const earlyOuts = [];
+  let blocked = false;
+  body = body.replace(/\bif\s*\(([^()]*)\)\s*(?:\{\s*)?return\s*;\s*\}?/g, (whole, condition) => {
+    const guard = parseGuard(condition, true);
+    if (guard) earlyOuts.push(guard);
+    else {
+      onWarn(`${name}: cannot read the early-out \`${condition.trim()}\` — no line of this upgrade is published`);
+      blocked = true;
+    }
+    return '';
+  });
 
   const effects = [];
 
@@ -125,15 +157,19 @@ function parseEffects(body, source, onWarn, name) {
 
     const values = {};
     for (const [, param, type, arg, noPlus] of block.matchAll(VALUE_CALL)) {
-      const path = arg.trim();
-      if (!/^[\w.]+$/.test(path)) { onWarn(`${name}: ${param} reads \`${path}\`, which is not a plain field`); continue; }
-      values[param] = { type, path, noPlus: Boolean(noPlus) };
+      let path = arg.trim();
+      // `Percent(-level.DamageReduction)`: the field is a reduction and the line
+      // shows it as a minus, so the sign belongs to the reading, not the asset.
+      const negate = path.startsWith('-');
+      if (negate) path = path.slice(1).trim();
+      if (!/^[\w.]+$/.test(path)) { onWarn(`${name}: ${param} reads \`${arg.trim()}\`, which is not a plain field`); continue; }
+      values[param] = { type, path, noPlus: Boolean(noPlus), negate };
     }
 
     effects.push({ label, guard, iterate, values });
   }
 
-  return { effects, aliases, constants };
+  return { effects, aliases, constants, defaults, earlyOuts, blocked };
 }
 
 /** `{ 'BastionUpgradeBulwark': { effects, aliases } }` for every upgrade script. */
@@ -231,8 +267,11 @@ function guardHolds(guard, level, aliases, constants) {
  * two upgrades use as part of the label — the caller owns that lookup because it
  * needs the project's guid indexes.
  */
-export function effectsForLevel(script, level, statusNameOf, onWarn = () => {}, name = '') {
-  const { effects, aliases, constants } = script;
+export function effectsForLevel(script, level, statusNameOf, onWarn = () => {}, name = '', root = null) {
+  const { effects, aliases, constants, defaults, earlyOuts = [], blocked = false } = script;
+  if (blocked) return [];
+  // The method returns before adding anything, so the level shows nothing.
+  for (const guard of earlyOuts) if (!guardHolds(guard, level, aliases, constants)) return [];
   const lines = [];
 
   /**
@@ -255,9 +294,13 @@ export function effectsForLevel(script, level, statusNameOf, onWarn = () => {}, 
         ? parts.slice(1).reduce((acc, key) => (acc == null ? acc : acc[key]), item)
         : resolve(level, spec.path, aliases, constants);
 
-      const raw = numberOf(node);
+      // Not every value lives on the level: a public field sits on the upgrade
+      // asset, and falls back to the value the C# declares it with.
+      let raw = numberOf(node);
+      if (raw == null && root) raw = numberOf(resolve(root, spec.path, aliases, constants));
+      if (raw == null && defaults?.has(spec.path)) raw = defaults.get(spec.path);
       if (raw == null) { onWarn(`${name}: ${label}.${param} has no value in the asset`); continue; }
-      values[param] = format(spec.type, raw, spec.noPlus);
+      values[param] = format(spec.type, spec.negate ? -raw : raw, spec.noPlus);
     }
     lines.push({ labelKey: label, values });
   };
@@ -282,7 +325,9 @@ export function fillUpgradeLine(template, values, onWarn = () => {}, context = '
   if (template == null) return null;
   let out = String(template).replace(/\{\[(\w+)\]\}/g, (whole, param) => values[param] ?? whole);
   const missing = [...out.matchAll(/\{\[(\w+)\]\}/g)].map((m) => m[1]);
-  if (missing.length) onWarn(`${context}: ${missing.join(', ')} left unfilled`);
+  // Dropped rather than shown: a player reading "Damage taken {[VALUE]}" learns
+  // less than one who sees nothing, and the warning says which line went.
+  if (missing.length) { onWarn(`${context}: ${missing.join(', ')} left unfilled — the line is dropped`); return null; }
   out = out.replace(/\s+/g, ' ').trim();
   return out;
 }

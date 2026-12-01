@@ -1790,7 +1790,7 @@ function extractBastionUpgrades(guidIndex, L, statusNames) {
 
     const levels = b.Levels.map((level, index) => ({
       level: index + 1,
-      lines: effectsForLevel(script, level, statusNameOf, warn, name).map((line) => {
+      lines: effectsForLevel(script, level, statusNameOf, warn, name, b).map((line) => {
         const term = `Bastion/Upgrades/${name}/${line.labelKey}`;
         const template = L.get(term);
         if (template === undefined) {
