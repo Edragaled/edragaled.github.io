@@ -195,7 +195,7 @@ Scope is deliberately narrow for now. Left out, each easy to switch back on:
 | Event summon banners | skipped in `extractSummons()` — limited-time, so not static data |
 | PvP and Arena modes | exist in the project but are not extracted yet |
 | Unreleased dungeons | a location with no waves anywhere excludes itself — see below |
-| Lunar Bear | `UNRELEASED_MONSTERS` — no pool, no wave, no loot table |
+| Monsters nothing can give you | derived, not listed — see below |
 
 ### The wiki chrome has its own translations
 
@@ -425,13 +425,31 @@ the real ones at that level rather than the authored base.
 the skill tree's `_linkedNodesIds`, so it goes through `intArray`/`rawField` in
 `lib/unity-yaml.mjs` and is never taken from the parsed document.
 
+### A monster nobody can get is not published
+
+A monster is reachable when a summon pool offers it, a wave spawns it or a
+Bastion pool buys it. All three are data, so `dropUnreachableMonsters()` derives it:
+a monster added to the project excludes itself until something points at it, and
+ships the day something does. Each run names the ones it held.
+
+Do not read `Obtainable` on the monster asset as the answer — it is an authoring
+flag, not a statement that anything hands the monster over. Aethernathos and the
+Elder Champix both carry `Obtainable: 1` with nothing pointing at them.
+
+> This used to be a hand-kept list of monsters to **hide**, and that is exactly how
+> Aethernathos and the Elder Champix reached the live site: a list of what to hide
+> rots the moment a monster is added and nobody remembers to add a line. The list
+> that remains, `SHOWN_UNREACHABLE`, names what to **show** in spite of the rule —
+> today the Possessed Warlock, a form a released monster turns into. That one can
+> only rot into hiding something, which the run then warns about.
+
 ### Unreleased content is held back by hand
 
 A location with no waves gives itself away, but a finished gear set looks exactly
 like a live one, so the rest is named in `extract.mjs`: `UNRELEASED_GEAR_SETS`
 and `UNRELEASED_MATERIALS` (items, and everything pointing at them),
-`UNRELEASED_DIFFICULTIES` (an adventure difficulty and its drop column),
-`UNRELEASED_MONSTERS` and `UNRELEASED_LOCATIONS`.
+`UNRELEASED_DIFFICULTIES` (an adventure difficulty and its drop column) and
+`UNRELEASED_LOCATIONS`. Monsters are not among them: see the section above.
 
 Naming a gear set is enough. `pruneExcludedItems()` resolves the names to item
 keys and everything that points at them follows: the crafts, the loot entries, the

@@ -144,11 +144,15 @@ const UNRELEASED_MATERIALS = new Set();
 const UNRELEASED_DIFFICULTIES = new Set();
 
 /**
- * Monsters a player can neither summon, fight nor meet. The wiki publishes a
- * monster because something gives it to you; these have no pool, no wave and no
- * loot table, so they are work in progress rather than content.
+ * Monsters published although nothing can hand one over: a form a released
+ * monster turns into, which players do meet in a fight.
+ *
+ * The default is the other way round — see `dropUnreachableMonsters`. A list of
+ * what to *hide* rots the moment a monster is added and nobody remembers it;
+ * Aethernathos reached the live site that way. A list of what to *show* can only
+ * rot into hiding something, which the run then warns about.
  */
-const UNRELEASED_MONSTERS = new Set(['lunar_bear']);
+const SHOWN_UNREACHABLE = new Set(['warlock_demon']);
 
 /** Loot probability columns, minus any difficulty the wiki is holding back. */
 const LOOT_DIFFICULTIES = [
@@ -917,10 +921,6 @@ function extractMonsters({ guidIndex, quantumIndex, en, lootByQuantumGuid, appea
     displayByKey.set(key, { name: displayName, icon: queueIcon(b.Icon, guidIndex, 'monsters', key) });
     keyByPrefab.set(prefabName, key);
     if (isRaidExclusiveBoss(roles)) { hidden.push(key); continue; }
-    if (UNRELEASED_MONSTERS.has(key)) {
-      warn(`monster ${key} is held back by UNRELEASED_MONSTERS — remove it there when the content ships`);
-      continue;
-    }
 
     const lootTable = stats.lootTableGuid ? lootByQuantumGuid.get(stats.lootTableGuid) : null;
     if (stats.lootTableGuid && !lootTable) {
@@ -1273,6 +1273,39 @@ function extractBuildings(guidIndex, en, itemsByGuid, recipes) {
 
   buildings.sort((a, b) => a.name.localeCompare(b.name));
   return buildings;
+}
+
+/**
+ * Drop every monster nothing can give you. A monster is reachable when a summon
+ * pool offers it, a wave spawns it or a Bastion pool buys it — all three are
+ * data, so a monster added to the project excludes itself until something points
+ * at it, and ships the day something does.
+ *
+ * Nothing references an unreachable monster by definition, so removing it from
+ * the list leaves no dangling link behind.
+ */
+function dropUnreachableMonsters(monsters, gamemodes) {
+  const reachable = new Set();
+  for (const monster of monsters) if (monster.summonable) reachable.add(monster.key);
+
+  for (const mode of gamemodes) {
+    for (const group of mode.groups) {
+      for (const set of group.sets) {
+        for (const level of set.levels) {
+          for (const wave of level.waves) for (const enemy of wave.enemies) reachable.add(enemy.monster);
+        }
+      }
+    }
+    for (const pool of mode.bastion?.pools ?? []) for (const enemy of pool.enemies) reachable.add(enemy.key);
+    for (const boss of mode.bastion?.bosses ?? []) reachable.add(boss.key);
+  }
+
+  const kept = [];
+  for (const monster of monsters) {
+    if (reachable.has(monster.key) || SHOWN_UNREACHABLE.has(monster.key)) { kept.push(monster); continue; }
+    warn(`monster ${monster.key} is in no summon pool, no wave and no Bastion pool — not published until something gives it`);
+  }
+  return kept;
 }
 
 // ------------------------------------------------------------------ unlocks
@@ -2509,6 +2542,7 @@ function extractLocalized(L, structural) {
   const bastion = extractBastion(guidIndex, quantumIndex, L, monsterLookup);
   if (bastion) gamemodes.push(bastion);
   readModeUnlocks(gamemodes);
+  const reachableMonsters = dropUnreachableMonsters(monsters, gamemodes);
   const skilltree = extractSkillTree(guidIndex, quantumIndex, L, itemsByGuid);
   const combat = extractCombatMath();
   const ascension = extractAscension();
@@ -2518,7 +2552,7 @@ function extractLocalized(L, structural) {
     (key) => L.get(key), E.StatIndexes, warn,
   );
 
-  return { items, sets, tables, monsters, hidden, banners, recipes, statuses, talents, buildings, gamemodes, skilltree, combat, ascension, accessories, enchantments, itemsByGuid, fileByKey };
+  return { items, sets, tables, monsters: reachableMonsters, hidden, banners, recipes, statuses, talents, buildings, gamemodes, skilltree, combat, ascension, accessories, enchantments, itemsByGuid, fileByKey };
 }
 
 /**
