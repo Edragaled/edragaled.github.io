@@ -652,6 +652,22 @@ Two prices — the extra-class cost and the skill-slot costs — are absent from
 written. Unity therefore falls back to the C# field initializers, so the
 extractor reads those from `SkillTreeConfig.cs` when the asset is silent.
 
+### Two monster stats are caches, not data
+
+`AttackInterval` and `WeightedStats` are `[ReadOnly]` fields that the prototype's
+`OnValidate` recomputes — the interval as `1 / AttackSpeed`. Stored, they go stale the
+moment a speed changes without the inspector running, and three monsters
+rebalanced in 1.7.0 still carried their old interval while the patch notes
+announced the new one.
+
+The interval is therefore derived rather than read, and `checkAttackIntervalIsDerived()`
+warns if the game stops deriving it the same way. `WeightedStats` is still read: it
+matches its formula on all 49 monsters today, so nothing is gained by computing it —
+but it is the same kind of field, and worth checking if a stat ever looks off.
+
+> Before publishing a field, ask what writes it. A value that only an editor hook
+> keeps up to date is a cache, and a cache in a shipped asset is a guess.
+
 ## Bastion has no authored waves
 
 Every other mode is a list: chapters hold levels, levels hold waves, and the
@@ -705,6 +721,21 @@ Both are reported as warnings every run rather than papered over:
 > the level shows anything at all. Read as a per-effect `if`, it published some lines
 > of a method and dropped others depending on where the split landed. A line whose
 > placeholders cannot all be filled is dropped rather than shown with a `{[VALUE]}` in it.
+
+### What a choice of cards draws
+
+Three cards per choice, each rolled on the same weights — Common 55, Rare 30,
+Epic 12, Legendary 3 — and the last one is forced to Rare or better when the
+first two both came up Common. That reroll runs on the Rare-and-above weights
+alone, so the page renormalises them (66.7 / 26.7 / 6.7) rather than showing the
+raw three. A rarity with no card left to offer steps down one.
+
+`readUpgradeDraw()` reads the weights and the draw count from
+`BastionUpgradeConfig.cs` and checks both rolls literally: the walk down the
+running sum, and the renormalised reroll. Odds that no longer match the roll would
+be worse than none, so a failed check publishes nothing.
+
+A card's `MinWave` is published beside its rarity — only the Slayer has one today.
 
 ## Status effect descriptions are assembled, not stored
 

@@ -361,5 +361,58 @@ export function fillUpgradeLine(template, values, onWarn = () => {}, context = '
   return out;
 }
 
+/**
+ * What a choice of cards draws. Three cards, each rolled on the same rarity
+ * weights, and the last one is forced to Rare or better when the first two both
+ * came up Common — that reroll is on the Rare-and-above weights alone, so their
+ * odds are renormalised rather than scaled.
+ *
+ * Every number is read from `BastionUpgradeConfig.cs` and the two rolls are
+ * checked literally: published odds that no longer match the roll would be worse
+ * than none.
+ */
+export function readUpgradeDraw(file, onWarn = () => {}) {
+  const source = readFileSync(file, 'utf8');
+
+  const number = (name) => {
+    // Double-escaped: this is a template literal, so a single backslash would be
+    // eaten by the string and never reach the regex.
+    const raw = new RegExp(`${name} = FP.FromString\\("([\\d.]+)"\\);`).exec(source)?.[1];
+    if (raw === undefined) { onWarn(`bastion draw: could not read ${name}`); return null; }
+    return Number(raw);
+  };
+
+  const drawCount = Number(/const int DrawCount = (\d+);/.exec(source)?.[1]);
+  const weights = PLAYER_UPGRADE_RARITIES.map((rarity) => ({ rarity, weight: number(`${rarity}Weight`) }));
+  if (!drawCount || weights.some((w) => w.weight == null)) { onWarn('bastion draw: the odds are not published'); return null; }
+
+  // The roll walks the rarities from the rarest down, against the running sum.
+  const rollShape = /roll < LegendaryWeight\) return[\s\S]*?roll < LegendaryWeight \+ EpicWeight\) return[\s\S]*?roll < LegendaryWeight \+ EpicWeight \+ RareWeight\) return/.test(source);
+  if (!rollShape) onWarn('bastion draw: the rarity roll no longer walks the weights in order — the odds are not published');
+
+  // The guarantee: the last card is rerolled on the Rare-and-above weights only.
+  const guarantee = /var total = RareWeight \+ EpicWeight \+ LegendaryWeight;\s*var roll = frame.RNG->Next\(\) \* total;/.test(source)
+    && /forceRarePlus = isLastDraw \&\& guaranteeRarePlus/.test(source)
+    && /if \(upgrade.Rarity != PlayerUpgradeRarities.Common\)\s*guaranteeRarePlus = false;/.test(source);
+  if (!guarantee) onWarn('bastion draw: the Rare-or-better guarantee no longer has the shape the page describes');
+
+  if (!rollShape) return null;
+
+  const total = weights.reduce((sum, w) => sum + w.weight, 0);
+  const pct = (value) => Math.round(value * 1000) / 10;
+  const rarePlus = weights.filter((w) => w.rarity !== 'Common');
+  const rarePlusTotal = rarePlus.reduce((sum, w) => sum + w.weight, 0);
+
+  return {
+    drawCount,
+    // A weight is already a share of 1, but it is normalised anyway so the column
+    // adds up even if the four stop summing to one.
+    chances: weights.map((w) => ({ rarity: w.rarity, chance: pct(w.weight / total) })),
+    guaranteed: guarantee
+      ? rarePlus.map((w) => ({ rarity: w.rarity, chance: pct(w.weight / rarePlusTotal) }))
+      : null,
+  };
+}
+
 export const PLAYER_UPGRADE_RARITIES = ['Common', 'Rare', 'Epic', 'Legendary'];
 export const PLAYER_UPGRADE_CATEGORIES = ['Offensive', 'Defensive', 'Utility', 'Specialist'];

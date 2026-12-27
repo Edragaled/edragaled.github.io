@@ -24,7 +24,7 @@ import { readTalentValues, fillTalentText, romanNumeral, readTalentDrawOdds } fr
 import { readStatusEffectScripts, describeStatusEffect } from './lib/status-effects.mjs';
 import { loadLanguages } from './lib/i18n.mjs';
 import { loadUiStrings } from './lib/ui-strings.mjs';
-import { readUpgradeScripts, effectsForLevel, fillUpgradeLine, PLAYER_UPGRADE_RARITIES, PLAYER_UPGRADE_CATEGORIES } from './lib/bastion.mjs';
+import { readUpgradeScripts, effectsForLevel, fillUpgradeLine, readUpgradeDraw, PLAYER_UPGRADE_RARITIES, PLAYER_UPGRADE_CATEGORIES } from './lib/bastion.mjs';
 import { decodeLinkedIds, assignClasses, addPrerequisites, NODE_TYPES as SKILL_NODE_TYPES, GRANT_KINDS as SKILL_GRANT_KINDS } from './lib/skilltree.mjs';
 import { readCombatMath } from './lib/combat.mjs';
 import { readEnchantments } from './lib/enchantments.mjs';
@@ -88,6 +88,7 @@ const STATUS_EFFECT_SCRIPTS = join(ASSETS, 'QuantumUser', 'Simulation', 'AssetTy
 const UI_STRINGS = join(HERE, 'ui');
 const BASTION_UPGRADE_SCRIPTS = join(ASSETS, 'QuantumUser', 'Simulation', 'AssetTypes', 'Bastion', 'Upgrades', 'PlayerUpgrades');
 const BASTION_UPGRADE_ASSETS = join(ASSETS, 'QuantumUser', 'Resources', 'DB', 'Bastion', 'PlayerUpgrades');
+const BASTION_UPGRADE_CONFIG = join(ASSETS, 'QuantumUser', 'Simulation', 'Systems', 'Bastion', 'BastionUpgradeConfig.cs');
 const SKILLTREE_CONFIG_SOURCE = join(ASSETS, 'Core', 'Scripts', 'Systems', 'SkillTreeSystem', 'SkillTreeConfig.cs');
 const BUILDING_LISTENERS = join(ASSETS, 'Core', 'Scripts', 'Systems', 'BuildingSystem', 'BuildingComponents');
 
@@ -810,8 +811,23 @@ function amountDistribution(count) {
 
 // ----------------------------------------------------------------- monsters
 
+/**
+ * The interval between two attacks is not authored: it is a [ReadOnly] field the
+ * prototype's OnValidate recomputes from the attack speed, so the stored value is
+ * a cache that goes stale whenever a speed changes without the inspector running.
+ * The wiki derives it instead, and checks here that the game still derives it the
+ * same way — if that stops being true, the published figure would be invented.
+ */
+function checkAttackIntervalIsDerived() {
+  const file = join(ASSETS, 'QuantumUser', 'Simulation', 'Partials', 'BaseStatsPrototype.Partial.cs');
+  if (!existsSync(file)) { warn('BaseStatsPrototype.Partial.cs not found — the attack interval is derived unchecked'); return; }
+  if (!/AttackInterval = 1 \/ AttackSpeed;/.test(readFileSync(file, 'utf8'))) {
+    warn('the attack interval is no longer 1 / AttackSpeed — the published interval may be wrong');
+  }
+}
+
 /** The stats a variant inherits from the prefab it was created from. */
-const INHERITED_STATS = ['health', 'attack', 'defense', 'attackSpeed', 'attackInterval', 'weightedStats', 'element'];
+const INHERITED_STATS = ['health', 'attack', 'defense', 'attackSpeed', 'weightedStats', 'element'];
 
 /**
  * Monster stats live on the Quantum entity prefab, mostly as prefab-variant
@@ -844,7 +860,7 @@ function readPrefabStats(file, guidIndex, seen = new Set()) {
       case 'Prototype.Defense': set('defense', num(value)); break;
       case 'Prototype.WeightedStats': set('weightedStats', num(value)); break;
       case 'Prototype.AttackSpeed.RawValue': set('attackSpeed', fp(value)); break;
-      case 'Prototype.AttackInterval.RawValue': set('attackInterval', fp(value)); break;
+
       case 'Prototype.Element.Value': set('element', E.named(E.Elements, value, 'Neutral')); break;
       // Quantum writes 0 for "no asset"; the base prefab does exactly that.
       case 'Prototype.LootTable.Id.Value': if (String(value) !== '0') set('lootTableGuid', String(value)); break;
@@ -867,7 +883,6 @@ function readPrefabStats(file, guidIndex, seen = new Set()) {
     if (proto.Defense != null) put('Prototype.Defense', proto.Defense);
     if (proto.WeightedStats != null) put('Prototype.WeightedStats', proto.WeightedStats);
     if (proto.AttackSpeed?.RawValue != null) put('Prototype.AttackSpeed.RawValue', proto.AttackSpeed.RawValue);
-    if (proto.AttackInterval?.RawValue != null) put('Prototype.AttackInterval.RawValue', proto.AttackInterval.RawValue);
     if (proto.Element?.Value != null) put('Prototype.Element.Value', proto.Element.Value);
     if (proto.LootTable?.Id?.Value != null) put('Prototype.LootTable.Id.Value', proto.LootTable.Id.Value);
   }
@@ -877,10 +892,9 @@ function readPrefabStats(file, guidIndex, seen = new Set()) {
 
   // Anything this variant does not override is inherited from the prefab it was
   // created from ("Monster base.prefab" holds the defaults), so walk up. Every
-  // published stat decides whether to walk, not just the three big ones: the
-  // Elder Champix overrides AttackSpeed and inherits AttackInterval, so a variant
-  // that set health, attack and defense never went looking and shipped with a
-  // blank interval.
+  // published stat decides whether to walk, not just the three big ones: a variant
+  // that overrides health, attack and defense but inherits one of the others
+  // never went looking, and shipped with that one blank.
   const missing = () => INHERITED_STATS.some((key) => stats[key] == null);
   if (missing()) {
     for (const doc of docs) {
@@ -899,6 +913,7 @@ function readPrefabStats(file, guidIndex, seen = new Set()) {
 }
 
 function extractMonsters({ guidIndex, quantumIndex, en, lootByQuantumGuid, appearances, elementIcons }) {
+  checkAttackIntervalIsDerived();
   const prefabs = monsterPrefabIndex();
   const monsters = [];
   const hidden = [];
@@ -952,7 +967,11 @@ function extractMonsters({ guidIndex, quantumIndex, en, lootByQuantumGuid, appea
         attack: stats.attack ?? null,
         defense: stats.defense ?? null,
         attackSpeed: stats.attackSpeed ?? null,
-        attackInterval: stats.attackInterval ?? null,
+        // Derived, not read: AttackInterval is a [ReadOnly] field the inspector
+        // recomputes as 1 / AttackSpeed, so the stored value is a cache that goes
+        // stale the moment a speed changes without the prototype being validated.
+        // Three monsters rebalanced in 1.7.0 still carried their old interval.
+        attackInterval: stats.attackSpeed ? Math.round((1 / stats.attackSpeed) * 1e4) / 1e4 : null,
         weightedStats: stats.weightedStats ?? null,
       },
       skills: monsterSkills(nameKey, stats, quantumIndex, guidIndex, en),
@@ -1673,6 +1692,7 @@ function extractBastion(guidIndex, quantumIndex, L, monsters) {
   // The tuning constants, named as the config names them.
   const tuning = {
     upgradeInterval: c.UpgradeChoiceWaveInterval ?? 5,
+    draw: readUpgradeDraw(BASTION_UPGRADE_CONFIG, warn),
     bossInterval: c.BossWaveInterval ?? 10,
     firstAssailantWave: c.FirstAssailantWave ?? 5,
     baseBudget: c.BaseBudget ?? 0,
@@ -1856,6 +1876,8 @@ function extractBastionUpgrades(guidIndex, quantumIndex, L, statusNames) {
       rarity: PLAYER_UPGRADE_RARITIES[b.Rarity ?? 0] ?? 'Common',
       category: PLAYER_UPGRADE_CATEGORIES[b.Category ?? 0] ?? 'Offensive',
       maxLevel: levels.length,
+      // A card held back until a given wave; 0 means it is offered from the start.
+      minWave: num(b.MinWave) || null,
       levels,
     });
   }

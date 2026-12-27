@@ -1983,6 +1983,21 @@ function renderBastion(mode) {
 
     <h2>${esc(t('bastion.upgrades'))}</h2>
     <p class="empty-note">${esc(t('bastion.upgradesNote', { n: nf(b.upgrades.length) }))}</p>
+    ${b.draw ? `<p class="empty-note">${esc(t('bastion.drawNote', { n: b.draw.drawCount }))}</p>
+    <div class="table-wrap" style="margin-bottom:14px"><table>
+      <thead><tr>
+        <th>${esc(t('col.rarity'))}</th>
+        <th class="num">${esc(t('bastion.colPerCard'))}</th>
+        ${b.draw.guaranteed ? `<th class="num">${esc(t('bastion.colForced'))}</th>` : ''}
+      </tr></thead>
+      <tbody>${b.draw.chances.map((row) => `<tr>
+        <td>${rarityBadge(row.rarity)}</td>
+        <td class="num">${chanceCell(row.chance)}</td>
+        ${b.draw.guaranteed ? `<td class="num">${chanceCell(
+    b.draw.guaranteed.find((g) => g.rarity === row.rarity)?.chance ?? null)}</td>` : ''}
+      </tr>`).join('')}</tbody>
+    </table></div>
+    ${b.draw.guaranteed ? `<p class="empty-note">${esc(t('bastion.drawGuarantee'))}</p>` : ''}` : ''}
     <div class="status-grid" id="upgrades"></div>
   </div>`);
 
@@ -2011,7 +2026,8 @@ function renderBastion(mode) {
     <span class="thumb status-icon">${iconImg(u.icon, u.name)}</span>
     <div class="status-body">
       <span class="status-name">${esc(u.name)}<span class="skill-kind">${esc(lb('upgradeCategory', u.category))}</span></span>
-      <span class="badge rarity r-${cls(u.rarity)}">${esc(lb('rarity', u.rarity))}</span>
+      <span class="badge rarity r-${cls(u.rarity)}">${esc(lb('rarity', u.rarity))}</span>${
+    u.minWave ? ` <span class="badge">${esc(t('bastion.offeredFromWave', { n: nf(u.minWave) }))}</span>` : ''}
       <ol class="upgrade-levels">${u.levels.map((l) => `<li>${
     l.lines.length ? l.lines.map((line) => `<span>${esc(line)}</span>`).join('') : `<span>${esc(t('status.noDescription'))}</span>`
   }</li>`).join('')}</ol>
