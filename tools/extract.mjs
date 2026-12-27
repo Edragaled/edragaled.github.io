@@ -810,6 +810,9 @@ function amountDistribution(count) {
 
 // ----------------------------------------------------------------- monsters
 
+/** The stats a variant inherits from the prefab it was created from. */
+const INHERITED_STATS = ['health', 'attack', 'defense', 'attackSpeed', 'attackInterval', 'weightedStats', 'element'];
+
 /**
  * Monster stats live on the Quantum entity prefab, mostly as prefab-variant
  * overrides. The prefab is found by name, and the name is matched without case:
@@ -873,8 +876,13 @@ function readPrefabStats(file, guidIndex, seen = new Set()) {
   stats.passiveGuids = passiveGuids;
 
   // Anything this variant does not override is inherited from the prefab it was
-  // created from ("Monster base.prefab" holds the defaults), so walk up.
-  if (stats.health == null || stats.attack == null || stats.defense == null) {
+  // created from ("Monster base.prefab" holds the defaults), so walk up. Every
+  // published stat decides whether to walk, not just the three big ones: the
+  // Elder Champix overrides AttackSpeed and inherits AttackInterval, so a variant
+  // that set health, attack and defense never went looking and shipped with a
+  // blank interval.
+  const missing = () => INHERITED_STATS.some((key) => stats[key] == null);
+  if (missing()) {
     for (const doc of docs) {
       const guid = doc.body?.m_SourcePrefab?.guid;
       const parent = guid && guidIndex.get(guid);
@@ -883,7 +891,7 @@ function readPrefabStats(file, guidIndex, seen = new Set()) {
       for (const [k, v] of Object.entries(inherited)) {
         if (stats[k] == null || (Array.isArray(stats[k]) && stats[k].length === 0)) stats[k] = v;
       }
-      if (stats.health != null && stats.attack != null && stats.defense != null) break;
+      if (!missing()) break;
     }
   }
 
